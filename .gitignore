@@ -1,0 +1,7 @@
+data/
+projects/
+__pycache__/
+.pytest_cache/
+ui/node_modules/
+.venv/
+.env

@@ -1,0 +1,1 @@
+A software team: director, product manager, tech lead with backend, frontend and QA engineers, and a technical writer.

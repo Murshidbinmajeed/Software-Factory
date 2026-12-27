@@ -1,0 +1,64 @@
+# The same three containers as compose.yaml, for Podman on Windows (WSL):
+#   podman compose -f compose.podman-windows.yaml up -d --build
+#
+# What is different, and why:
+# - Published ports do not reach Windows there, so web uses the network of Podman's
+#   virtual machine directly, listening only on its 127.0.0.1.
+# - Process limits cannot be set, so they are off (pids_limit: 0).
+# - Podman lets containers in different networks reach each other unless told not to.
+name: orchestrator
+
+x-podman:
+  in_pod: false  # a pod needs the same limits that cannot be set
+
+services:
+  web:
+    build: { context: ., target: web }
+    image: orchestrator-web
+    network_mode: host
+    environment:
+      WEB_LISTEN: 127.0.0.1:${ORCHESTRATOR_PORT:-8765}
+      API_ADDRESS: 127.0.0.1:8766
+    depends_on: [api]
+    cap_drop: [ALL]
+    pids_limit: 0
+    restart: unless-stopped
+
+  api:
+    build: { context: ., target: api }
+    image: orchestrator-api
+    ports: ["127.0.0.1:8766:8766"]  # for web; only inside the virtual machine
+    environment:
+      ORCHESTRATOR_PORT: ${ORCHESTRATOR_PORT:-8765}
+      ORCHESTRATOR_MASTER_KEY: ${ORCHESTRATOR_MASTER_KEY:-}
+    volumes: ["data:/data"]
+    networks: [front]
+    cap_drop: [ALL]
+    pids_limit: 0
+    restart: unless-stopped
+
+  worker:
+    build: { context: ., target: worker }
+    image: orchestrator-worker
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      ORCHESTRATOR_MASTER_KEY: ${ORCHESTRATOR_MASTER_KEY:-}
+      ORCHESTRATOR_MAX_PARALLEL_RUNS: ${ORCHESTRATOR_MAX_PARALLEL_RUNS:-2}
+    volumes: ["data:/data"]
+    # A network of its own: the agents reach the internet, but not api, where they
+    # could approve their own work.
+    networks: [agents]
+    # Lets Claude Code start the sandbox that hides its login from commands.
+    security_opt: ["unmask=/proc/sys"]
+    pids_limit: 0
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+networks:
+  front:
+    driver_opts: { isolate: "true" }
+  agents:
+    driver_opts: { isolate: "true" }
+
+volumes:
+  data:

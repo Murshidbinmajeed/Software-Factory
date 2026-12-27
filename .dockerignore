@@ -1,0 +1,14 @@
+# Only what the Dockerfile copies. Above all: never data/ and projects/.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!orchestrator
+!templates
+!teams
+!ui
+!docker
+ui/node_modules
+orchestrator/static
+**/__pycache__
+**/.env

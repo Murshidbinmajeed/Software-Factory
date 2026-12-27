@@ -1,0 +1,1 @@
+AI, machine learning and RAG: a lead, an ML engineer, a RAG engineer and an evaluator.

@@ -1,0 +1,27 @@
+[project]
+name = "orchestrator"
+version = "0.1.0"
+description = "A platform for building teams of AI workers that work together like a company"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.141,<1",
+    "uvicorn>=0.52,<1",
+    "SQLAlchemy>=2.0.51,<2.1",
+    "alembic>=1.19,<2",
+    "httpx>=0.28,<1",
+    "cryptography>=44",
+    "keyring>=25,<26",
+]
+
+[dependency-groups]
+dev = ["pytest>=9,<10"]
+
+[tool.uv]
+# Run from this folder (`uv run python -m orchestrator ui`); it is not installed
+# as a package, because templates/ and teams/ are used from here.
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

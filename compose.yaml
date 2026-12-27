@@ -1,0 +1,48 @@
+# The platform as three containers. See "Run in containers" in README.md.
+# On Windows with Podman, use compose.podman-windows.yaml instead.
+name: orchestrator
+
+services:
+  web:
+    build: { context: ., target: web }
+    image: orchestrator-web
+    # 127.0.0.1: only this computer. There is no login, so do not remove it.
+    ports: ["127.0.0.1:${ORCHESTRATOR_PORT:-8765}:8765"]
+    networks: [front]
+    depends_on: [api]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+  api:
+    build: { context: ., target: api }
+    image: orchestrator-api
+    environment:
+      ORCHESTRATOR_PORT: ${ORCHESTRATOR_PORT:-8765}
+      ORCHESTRATOR_MASTER_KEY: ${ORCHESTRATOR_MASTER_KEY:-}
+    volumes: ["data:/data"]
+    networks: [front]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+  worker:
+    build: { context: ., target: worker }
+    image: orchestrator-worker
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      ORCHESTRATOR_MASTER_KEY: ${ORCHESTRATOR_MASTER_KEY:-}
+      ORCHESTRATOR_MAX_PARALLEL_RUNS: ${ORCHESTRATOR_MAX_PARALLEL_RUNS:-2}
+    volumes: ["data:/data"]
+    # A network of its own: the agents reach the internet, but not api, where they
+    # could approve their own work.
+    networks: [agents]
+    # Lets Claude Code start the sandbox that hides its login from commands.
+    security_opt: ["systempaths=unconfined"]
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+networks:
+  front:
+  agents:
+
+volumes:
+  data:
