@@ -1,19 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import Alert from '@mui/material/Alert';
-import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
-import List from '@mui/material/List';
-import ListItemButton from '@mui/material/ListItemButton';
-import ListItemText from '@mui/material/ListItemText';
-import MenuItem from '@mui/material/MenuItem';
-import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 import { api } from './api.js';
+import { Field, Modal, Notice, Pick, ROW } from './parts.jsx';
 
 // Adds a ready-made team, a lead with its people, to the project.
 export function AddTeamDialog({ open, project, onClose, onAdded }) {
@@ -34,41 +26,35 @@ export function AddTeamDialog({ open, project, onClose, onAdded }) {
       onAdded(lead);
     } catch (err) { setError(err.message); }
   };
-  const remove = async () => {
-    try { await api('DELETE', '/teams/' + team.name); await load(); } catch (err) { setError(err.message); }
-  };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Add a team</DialogTitle>
-      <DialogContent>
-        <List dense sx={{ maxHeight: 380, overflow: 'auto' }}>
-          {teams.map((t, i) => (
-            <ListItemButton key={t.source + '/' + t.name} selected={i === picked}
-              onClick={() => setPicked(i)} sx={{ borderRadius: 2, gap: 1 }}>
-              <ListItemText primary={t.name}
-                secondary={(t.about ? t.about + ' ' : '') + '(' + t.agents.map(a => a.title).join(', ') + ')'} />
-              {t.source === 'library' && <Chip size="small" variant="outlined" color="primary" label="yours" />}
-            </ListItemButton>
-          ))}
-        </List>
-        <Stack spacing={2} sx={{ mt: 2 }}>
-          {project.agents.length > 0 ? (
-            <TextField select label="Its lead reports to" value={under} onChange={e => setUnder(e.target.value)}>
-              {project.agents.map(a => <MenuItem key={a.name} value={a.name}>{a.name} ({a.title})</MenuItem>)}
-            </TextField>
-          ) : <Alert severity="info">This project has no workers yet, so the team's lead becomes its head.</Alert>}
-          {error && <Alert severity="error">{error}</Alert>}
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        {team?.source === 'library' && (
-          <Button color="error" onClick={remove} sx={{ mr: 'auto' }}>Remove from library</Button>
-        )}
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disabled={!team} onClick={add}>Add team</Button>
-      </DialogActions>
-    </Dialog>
+    <Modal open={open} onClose={onClose} title="Add a team from the library"
+      about="The project gets its own copy of the team's workers. Make and change teams on the Library tab."
+      footer={<>
+        <Button variant="outline" onClick={onClose}>Cancel</Button>
+        <Button disabled={!team} onClick={add}>Add team</Button>
+      </>}>
+      <div className="max-h-96 overflow-auto">
+        {teams.map((t, i) => (
+          <button type="button" key={t.source + '/' + t.name} aria-current={i === picked}
+            onClick={() => setPicked(i)} className={ROW}>
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{t.name}</span>
+              <span className="block text-muted-foreground">
+                {(t.about ? t.about + ' ' : '') + '(' + t.agents.map(a => a.title).join(', ') + ')'}
+              </span>
+            </span>
+            {t.source === 'library' && <Badge>yours</Badge>}
+          </button>
+        ))}
+      </div>
+      {project.agents.length > 0 ? (
+        <Field label="Its lead reports to">
+          <Pick value={under} onChange={setUnder} options={project.agents.map(a => [a.name, `${a.name} (${a.title})`])} />
+        </Field>
+      ) : <Notice>This project has no workers yet, so the team's lead becomes its head.</Notice>}
+      {error && <Notice tone="error">{error}</Notice>}
+    </Modal>
   );
 }
 
@@ -80,30 +66,26 @@ export function SaveTeamDialog({ lead, project, onClose, onSaved }) {
   useEffect(() => {
     if (lead) { setName(lead.replace(/[_-]?lead$/, '') || lead); setAbout(''); setError(''); }
   }, [lead]);
-  const save = async event => {
-    event.preventDefault();
+  const save = async () => {
     try {
       await api('PUT', '/teams/' + encodeURIComponent(name.trim()), { project: project.name, lead, about });
       onSaved(name.trim());
     } catch (err) { setError(err.message); }
   };
   return (
-    <Dialog open={!!lead} onClose={onClose} fullWidth maxWidth="xs">
-      <form onSubmit={save} autoComplete="off">
-        <DialogTitle>Save {lead} and everyone below it as a team</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField autoFocus label="Team name" value={name} onChange={e => setName(e.target.value)}
-              helperText="Any project can then add it. A saved team with this name is replaced." />
-            <TextField label="What it is for" value={about} onChange={e => setAbout(e.target.value)} />
-            {error && <Alert severity="error">{error}</Alert>}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="contained">Save team</Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+    <Modal open={!!lead} onClose={onClose} onSubmit={save} size="sm"
+      title={`Save ${lead} and everyone below it as a team`}
+      footer={<>
+        <Button variant="outline" onClick={onClose}>Cancel</Button>
+        <Button type="submit">Save team</Button>
+      </>}>
+      <Field label="Team name" hint="Any project can then add it. A saved team with this name is replaced.">
+        <Input autoFocus value={name} onChange={e => setName(e.target.value)} />
+      </Field>
+      <Field label="What it is for">
+        <Input value={about} onChange={e => setAbout(e.target.value)} />
+      </Field>
+      {error && <Notice tone="error">{error}</Notice>}
+    </Modal>
   );
 }

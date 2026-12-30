@@ -1,202 +1,46 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import Alert from '@mui/material/Alert';
-import Autocomplete from '@mui/material/Autocomplete';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
-import CardContent from '@mui/material/CardContent';
-import Checkbox from '@mui/material/Checkbox';
-import Chip from '@mui/material/Chip';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
-import Divider from '@mui/material/Divider';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import FormGroup from '@mui/material/FormGroup';
-import FormHelperText from '@mui/material/FormHelperText';
-import List from '@mui/material/List';
-import ListItemButton from '@mui/material/ListItemButton';
-import ListItemText from '@mui/material/ListItemText';
-import MenuItem from '@mui/material/MenuItem';
-import Stack from '@mui/material/Stack';
-import Switch from '@mui/material/Switch';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
-import AddIcon from '@mui/icons-material/Add';
-import CopyIcon from '@mui/icons-material/ContentCopy';
-import DownloadIcon from '@mui/icons-material/DownloadOutlined';
-import DeleteIcon from '@mui/icons-material/DeleteOutlined';
-import GroupAddIcon from '@mui/icons-material/GroupAddOutlined';
-import EditIcon from '@mui/icons-material/DriveFileRenameOutline';
-import LibraryIcon from '@mui/icons-material/LocalLibraryOutlined';
-import SaveIcon from '@mui/icons-material/SaveOutlined';
-import BookmarkIcon from '@mui/icons-material/BookmarkAddOutlined';
+import {
+  BookmarkPlusIcon, CopyIcon, LibraryIcon, PencilLineIcon, PlusIcon, SaveIcon, Trash2Icon, UserPlusIcon, UsersIcon,
+} from 'lucide-react';
 
-import { api, money } from './api.js';
-import Links from './Links.jsx';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+
+import { api } from './api.js';
+import OrgTree from './OrgTree.jsx';
+import { Confirm, Field, MenuButton, Modal, Notice, Pick, ROW } from './parts.jsx';
 import { AddTeamDialog, SaveTeamDialog } from './TeamsDialog.jsx';
-
-const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch'];
-const BLANK = { name: '', title: '', description: '', reports_to: '', model: '', backend: '',
-                tools: '', allow: [], mcp: [], approval: false, folder: '', role: '' };
-
-const backendLabel = b => b.label + (b.installed === false ? ' (not installed)' : '');
-
-function SectionTitle({ children }) {
-  return <Typography variant="overline" color="text.secondary" component="h2">{children}</Typography>;
-}
+import WorkerFields, { BLANK, toForm } from './WorkerFields.jsx';
 
 // ---------- org chart ----------
 
-function OrgNode({ agent, agents, depth, selected, onSelect }) {
-  const reports = agents.filter(a => a.reports_to === agent.name);
-  return (
-    <>
-      <ListItemButton selected={agent.name === selected} onClick={() => onSelect(agent.name)}
-        sx={{ borderRadius: 2, ml: depth * 2.5, py: 0.5,
-              borderLeft: depth ? 2 : 0, borderColor: 'divider' }}>
-        <ListItemText
-          primary={
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <Typography sx={{ fontWeight: 600 }}>{agent.name}</Typography>
-              {agent.approval && <Chip size="small" color="warning" variant="outlined" label="needs approval" />}
-              {agent.folder && <Chip size="small" color="primary" variant="outlined" label={agent.folder + '/'} />}
-              {agent.backend && <Chip size="small" variant="outlined" label={agent.backend} />}
-            </Stack>
-          }
-          secondary={agent.title + ' · ' + ([...(agent.tools ? agent.tools.split(',') : []), ...agent.mcp].join(', ') || 'no tools')}
-          slotProps={{ secondary: { noWrap: true } }}
-        />
-      </ListItemButton>
-      {reports.map(r => (
-        <OrgNode key={r.name} agent={r} agents={agents} depth={depth + 1}
-          selected={selected} onSelect={onSelect} />
-      ))}
-    </>
-  );
-}
-
 function OrgChart({ project, selected, onSelect, onNew, onLibrary, onTeam }) {
-  const names = new Set(project.agents.map(a => a.name));
-  // Roots: the head, plus anyone whose manager does not exist (shown so they can be fixed).
-  const roots = project.agents.filter(a => !a.reports_to || !names.has(a.reports_to));
   return (
     <Card>
-      <CardContent>
-        <SectionTitle>Org chart</SectionTitle>
-        {project.problem && (
-          <Alert severity="warning" sx={{ my: 1 }}>This project cannot run yet: {project.problem}</Alert>
-        )}
-        <List dense disablePadding sx={{ my: 1 }}>
-          {roots.map(a => (
-            <OrgNode key={a.name} agent={a} agents={project.agents} depth={0}
-              selected={selected} onSelect={onSelect} />
-          ))}
-        </List>
-        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={onNew}>New worker</Button>
-          <Button variant="outlined" startIcon={<LibraryIcon />} onClick={onLibrary}>From library</Button>
-          <Button variant="outlined" startIcon={<GroupAddIcon />} onClick={onTeam}>Add team</Button>
-        </Stack>
+      <CardContent className="grid gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-medium">Team <span className="text-muted-foreground">({project.agents.length})</span></h2>
+          <MenuButton label="Add" icon={PlusIcon} size="sm" items={[
+            ['Worker from the library', LibraryIcon, onLibrary],
+            ['Team from the library', UsersIcon, onTeam],
+            ['New worker', UserPlusIcon, onNew],
+          ]} />
+        </div>
+        {project.problem && <Notice tone="warning">This project cannot run yet: {project.problem}</Notice>}
+        {project.agents.length > 0
+          ? <OrgTree agents={project.agents} selected={selected} onSelect={onSelect} />
+          : <p className="text-muted-foreground">No workers yet. Add workers or a team from the library, or make a new worker.</p>}
       </CardContent>
-    </Card>
-  );
-}
-
-// ---------- project settings ----------
-
-function Settings({ project, backends, reload, onDeleted, notify, fail }) {
-  const [deleting, setDeleting] = useState(false);
-  const [form, setForm] = useState(project.settings);
-  // Compare by content: the project is fetched again whenever a run changes, and
-  // that must not wipe what is being typed here.
-  const saved = JSON.stringify(project.settings);
-  useEffect(() => setForm(JSON.parse(saved)), [project.name, saved]);
-  const set = key => e => setForm({ ...form, [key]: e.target.value });
-  const backend = backends.find(b => b.name === form.backend);
-
-  const remove = async () => {
-    setDeleting(false);
-    try {
-      await api('DELETE', '/projects/' + project.name);
-      onDeleted(project.name);
-    } catch (err) { fail(err); }
-  };
-
-  const save = async event => {
-    event.preventDefault();
-    try {
-      await api('PUT', '/projects/' + project.name, form);
-      await reload();
-      notify('Settings saved');
-    } catch (err) { fail(err); }
-  };
-
-  return (
-    <Card>
-      <CardContent component="form" onSubmit={save} autoComplete="off">
-        <SectionTitle>Project settings</SectionTitle>
-        <Stack spacing={2.5} sx={{ mt: 1.5 }}>
-          <TextField label="Workspace folder" value={form.workspace} onChange={set('workspace')}
-            placeholder="Empty = the project's own folder"
-            helperText={'Where the team works; files stay between runs. Now using: ' + project.workspace} />
-          <Stack direction="row" spacing={2}>
-            <TextField label="Budget per run ($)" type="number" value={form.budget_usd}
-              onChange={set('budget_usd')} helperText="0 = no limit"
-              slotProps={{ htmlInput: { min: 0, step: 0.5 } }} />
-            <TextField label="Call limit per run" type="number" value={form.max_calls}
-              onChange={set('max_calls')} helperText="Calls to the agent program"
-              slotProps={{ htmlInput: { min: 1, max: 500, step: 1 } }} />
-          </Stack>
-          <Stack direction="row" spacing={2}>
-            <TextField select label="Runs on" value={form.backend} onChange={set('backend')}
-              helperText="For workers that do not choose">
-              {backends.map(b => <MenuItem key={b.name} value={b.name}>{backendLabel(b)}</MenuItem>)}
-            </TextField>
-            <Autocomplete freeSolo fullWidth options={backend?.models || []} inputValue={form.model}
-              onInputChange={(_, value) => setForm({ ...form, model: value })}
-              renderInput={params => (
-                <TextField {...params} label="Default model" helperText="Empty = the program's own" />
-              )} />
-          </Stack>
-          {backend && <FormHelperText sx={{ mt: '0 !important' }}>{backend.label}: {backend.note}</FormHelperText>}
-          <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-            <Button type="submit" variant="outlined" startIcon={<SaveIcon />}>Save settings</Button>
-            <Typography variant="body2" color="text.secondary">
-              Spent so far: {money(project.total_cost)}
-            </Typography>
-          </Stack>
-          <Divider />
-          <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between' }}>
-            <Button size="small" startIcon={<DownloadIcon />} component="a"
-              href={`/api/projects/${project.name}/export`}>Export team</Button>
-            <Button size="small" color="error" startIcon={<DeleteIcon />}
-              onClick={() => setDeleting(true)}>Delete project</Button>
-          </Stack>
-        </Stack>
-      </CardContent>
-      <Dialog open={deleting} onClose={() => setDeleting(false)}>
-        <DialogTitle>Delete project {project.name}?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            Its team and run history are deleted for good. The files the team made are kept,
-            in {project.workspace}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleting(false)}>Cancel</Button>
-          <Button color="error" variant="contained" onClick={remove}>Delete project</Button>
-        </DialogActions>
-      </Dialog>
     </Card>
   );
 }
 
 // ---------- worker form ----------
 
-function WorkerForm({ project, backends, servers, editing, draft, onSaved, onDuplicate, onDeleted, onSaveTeam, notify, fail }) {
+function WorkerForm({ project, backends, servers, skills, editing, draft, onSaved, onDuplicate, onDeleted, onSaveTeam, notify, fail }) {
   const original = project.agents.find(a => a.name === editing);
   const isNew = !original;
   const head = project.agents.find(a => !a.reports_to);
@@ -208,8 +52,7 @@ function WorkerForm({ project, backends, servers, editing, draft, onSaved, onDup
     const boss = isNew
       ? (bosses.includes(a.reports_to) ? a.reports_to : head?.name || '')
       : a.reports_to || '';
-    return { ...a, reports_to: boss, model: a.model || '', backend: a.backend || '',
-             allow: (a.allow || []).join(', ') };
+    return { ...toForm(a), reports_to: boss };
   }, [editing, draft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [form, setForm] = useState(start);
@@ -218,17 +61,6 @@ function WorkerForm({ project, backends, servers, editing, draft, onSaved, onDup
   useEffect(() => setForm(start), [start]);
 
   const set = key => e => setForm({ ...form, [key]: e.target.value });
-  const tools = new Set(form.tools ? form.tools.split(',') : []);
-  const toggleTool = tool => {
-    tools.has(tool) ? tools.delete(tool) : tools.add(tool);
-    setForm({ ...form, tools: TOOLS.filter(t => tools.has(t)).join(',') });
-  };
-  // The ones there are, plus any this worker names that no longer exist, so they can be unticked.
-  const mcpNames = [...new Set([...servers.map(m => m.name), ...form.mcp])];
-  const toggleMcp = name => setForm({ ...form, mcp:
-    form.mcp.includes(name) ? form.mcp.filter(m => m !== name) : [...form.mcp, name] });
-  const projectBackend = backends.find(b => b.name === project.settings.backend);
-  const backend = backends.find(b => b.name === (form.backend || project.settings.backend));
   const fields = () => ({ ...form, name: undefined });
   const agentUrl = name => `/projects/${project.name}/agents/${encodeURIComponent(name)}`;
 
@@ -271,130 +103,73 @@ function WorkerForm({ project, backends, servers, editing, draft, onSaved, onDup
     } catch (err) { fail(err); }
   };
 
+  const actions = [['Save to library', BookmarkPlusIcon, saveToLibrary]];
+  if (!isNew) {
+    actions.unshift(
+      ['Duplicate', CopyIcon, () => onDuplicate({ ...form, allow: original.allow, name: original.name + '_2' })],
+      ['Rename', PencilLineIcon, () => setRenaming(editing)]);
+    if (project.agents.some(a => a.reports_to === editing))
+      actions.push(['Save as team', UsersIcon, () => onSaveTeam(editing)]);
+  }
+
   return (
     <Card>
-      <CardContent component="form" onSubmit={save} autoComplete="off">
-        <SectionTitle>{isNew ? 'New worker' : 'Edit worker'}</SectionTitle>
-        <Typography variant="h6" sx={{ mb: 2 }}>{isNew ? 'A new team member' : original.name}</Typography>
+      <CardContent>
+        <form className="grid gap-5" onSubmit={save} autoComplete="off">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-semibold">{isNew ? 'New worker' : original.name}</h2>
+              <p className="truncate text-muted-foreground">{isNew ? 'Fill this in, then Save.' : original.title}</p>
+            </div>
+            <MenuButton label="More" variant="outline" size="sm" items={actions} />
+          </div>
 
-        <Stack spacing={2.5}>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField label="Name" value={form.name} onChange={set('name')} disabled={!isNew}
-              placeholder="designer" helperText="Short id, e.g. for its manager to address it" />
-            <TextField label="Title" value={form.title} onChange={set('title')}
-              placeholder="Product Designer" helperText="The job title others see" />
-          </Stack>
-          <TextField label="What it does" value={form.description} onChange={set('description')}
-            helperText="One line. Its manager reads this to decide who gets a task." />
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField select label="Reports to" value={form.reports_to} onChange={set('reports_to')}
-              slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-              <MenuItem value="">Nobody (head of the team)</MenuItem>
-              {project.agents.filter(b => b.name !== editing).map(b => (
-                <MenuItem key={b.name} value={b.name}>{b.name} ({b.title})</MenuItem>
-              ))}
-            </TextField>
-            <TextField select label="Runs on" value={form.backend} onChange={set('backend')}
-              slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-              <MenuItem value="">Project default{projectBackend ? ` (${projectBackend.label})` : ''}</MenuItem>
-              {backends.map(b => <MenuItem key={b.name} value={b.name}>{backendLabel(b)}</MenuItem>)}
-            </TextField>
-            <Autocomplete freeSolo fullWidth options={backend?.models || []} inputValue={form.model}
-              onInputChange={(_, value) => setForm(f => ({ ...f, model: value }))}
-              renderInput={params => <TextField {...params} label="Model" placeholder="Default" />} />
-          </Stack>
-          {backend && <FormHelperText sx={{ mt: '4px !important' }}>{backend.label}: {backend.note}</FormHelperText>}
+          <div className={cn('grid gap-4', isNew ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+            {isNew && (
+              <Field label="Name" hint="Short id, e.g. for its manager to address it">
+                <Input value={form.name} onChange={set('name')} placeholder="designer" />
+              </Field>
+            )}
+            <Field label="Title" hint="The job title others see">
+              <Input value={form.title} onChange={set('title')} placeholder="Product Designer" />
+            </Field>
+            <Field label="Reports to">
+              <Pick value={form.reports_to} onChange={value => setForm({ ...form, reports_to: value })} options={[
+                ['', 'Nobody (head of the team)'],
+                ...project.agents.filter(b => b.name !== editing).map(b => [b.name, `${b.name} (${b.title})`]),
+              ]} />
+            </Field>
+          </div>
 
-          <Box>
-            <Typography variant="subtitle2">Tools</Typography>
-            <FormHelperText>What it can do in the workspace. None means it can only think and delegate.</FormHelperText>
-            <FormGroup row>
-              {TOOLS.map(tool => (
-                <FormControlLabel key={tool} label={tool}
-                  control={<Checkbox size="small" checked={tools.has(tool)} onChange={() => toggleTool(tool)} />} />
-              ))}
-            </FormGroup>
-          </Box>
-          <Box>
-            <Typography variant="subtitle2">MCP servers</Typography>
-            <FormHelperText>
-              {mcpNames.length ? 'Outside tools. The worker may use every tool of the ones you tick, without asking.'
-                : 'Outside tools, such as a browser or GitHub. Add them on the MCP servers tab first.'}
-            </FormHelperText>
-            <FormGroup row>
-              {mcpNames.map(name => (
-                <FormControlLabel key={name}
-                  label={servers.some(m => m.name === name) ? name : name + ' (does not exist)'}
-                  control={<Checkbox size="small" checked={form.mcp.includes(name)} onChange={() => toggleMcp(name)} />} />
-              ))}
-            </FormGroup>
-          </Box>
-          <TextField label="Team folder" value={form.folder} onChange={set('folder')} placeholder="backend"
-            helperText="For a team lead: it and everyone below it create and change files only in this folder of the workspace, and in docs/. Empty = same as its manager. Enforced for the file tools of Claude Code; for commands and other programs it is an instruction." />
-          <TextField label="Allowed commands" value={form.allow} onChange={set('allow')}
-            placeholder="Bash(python *), Bash(node *)"
-            helperText="Needed for Bash, WebSearch and WebFetch: what is not listed is refused. Comma-separated, such as Bash(python *), WebSearch, WebFetch." />
+          <WorkerFields form={form} setForm={setForm} backends={backends} servers={servers} skills={skills}
+            settings={project.settings} formKey={editing || 'new'} />
 
-          <FormControlLabel
-            control={<Switch checked={!!form.approval}
-              onChange={e => setForm({ ...form, approval: e.target.checked })} />}
-            label={
-              <Box>
-                <Typography>Needs my approval</Typography>
-                <FormHelperText sx={{ m: 0 }}>
-                  Each result this worker reports is held until you approve it or send it back with comments.
-                </FormHelperText>
-              </Box>
-            } />
-
-          <TextField label="Role" value={form.role} onChange={set('role')} multiline minRows={8}
-            helperText="Plain English: how this worker should think and work, and what it must not do." />
-
-          <Divider />
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-            <Button type="submit" variant="contained" startIcon={<SaveIcon />}>Save</Button>
+          <div className="flex justify-between gap-2">
+            <Button type="submit"><SaveIcon data-icon="inline-start" />Save</Button>
             {!isNew && (
-              <>
-                <Button startIcon={<CopyIcon />} onClick={() => onDuplicate({
-                  ...form, allow: original.allow, name: original.name + '_2' })}>Duplicate</Button>
-                <Button startIcon={<EditIcon />} onClick={() => setRenaming(editing)}>Rename</Button>
-              </>
+              <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
+                <Trash2Icon data-icon="inline-start" />Delete
+              </Button>
             )}
-            <Button startIcon={<BookmarkIcon />} onClick={saveToLibrary}>Save to library</Button>
-            {!isNew && project.agents.some(a => a.reports_to === editing) && (
-              <Button startIcon={<GroupAddIcon />} onClick={() => onSaveTeam(editing)}>Save as team</Button>
-            )}
-            {!isNew && (
-              <Button color="error" startIcon={<DeleteIcon />} sx={{ ml: 'auto' }}
-                onClick={() => setConfirmDelete(true)}>Delete</Button>
-            )}
-          </Stack>
-        </Stack>
+          </div>
+        </form>
       </CardContent>
 
-      <Dialog open={renaming !== null} onClose={() => setRenaming(null)} fullWidth maxWidth="xs">
-        <DialogTitle>Rename {editing}</DialogTitle>
-        <DialogContent>
-          <TextField autoFocus sx={{ mt: 1 }} label="New name" value={renaming || ''}
-            onChange={e => setRenaming(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && rename()} />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setRenaming(null)}>Cancel</Button>
-          <Button variant="contained" onClick={rename}>Rename</Button>
-        </DialogActions>
-      </Dialog>
+      <Modal open={renaming !== null} onClose={() => setRenaming(null)} size="sm" title={'Rename ' + editing}
+        onSubmit={rename}
+        footer={<>
+          <Button variant="outline" onClick={() => setRenaming(null)}>Cancel</Button>
+          <Button type="submit">Rename</Button>
+        </>}>
+        <Field label="New name">
+          <Input autoFocus value={renaming || ''} onChange={e => setRenaming(e.target.value)} />
+        </Field>
+      </Modal>
 
-      <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)}>
-        <DialogTitle>Delete {editing}?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>The worker is removed from this project.</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmDelete(false)}>Cancel</Button>
-          <Button color="error" variant="contained" onClick={remove}>Delete</Button>
-        </DialogActions>
-      </Dialog>
+      <Confirm open={confirmDelete} title={`Delete ${editing}?`} action="Delete"
+        onConfirm={remove} onClose={() => setConfirmDelete(false)}>
+        The worker is removed from this project. A copy in the library is not touched.
+      </Confirm>
     </Card>
   );
 }
@@ -408,48 +183,48 @@ function LibraryDialog({ open, onClose, onUse, fail }) {
   useEffect(() => { if (open) load(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const worker = workers[picked];
 
-  const remove = async () => {
-    try { await api('DELETE', '/library/' + worker.name); await load(); } catch (err) { fail(err); }
-  };
-
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Add a worker from the library</DialogTitle>
-      <DialogContent>
-        <List dense sx={{ maxHeight: 360, overflow: 'auto' }}>
-          {workers.map((w, i) => (
-            <ListItemButton key={w.source + '/' + w.name} selected={i === picked}
-              onClick={() => setPicked(i)} sx={{ borderRadius: 2 }}>
-              <ListItemText primary={`${w.name} · ${w.title}`} secondary={w.description} />
-              <Chip size="small" variant="outlined" label={w.source}
-                color={w.source === 'library' ? 'primary' : 'default'} />
-            </ListItemButton>
-          ))}
-        </List>
-        {!workers.length && <Typography color="text.secondary">The library is empty.</Typography>}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        {worker?.source === 'library' && (
-          <Button color="error" onClick={remove} sx={{ mr: 'auto' }}>Remove from library</Button>
-        )}
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disabled={!worker} onClick={() => onUse(worker)}>Use this worker</Button>
-      </DialogActions>
-    </Dialog>
+    <Modal open={open} onClose={onClose} title="Add a worker from the library"
+      about="The project gets its own copy. Make and change library workers on the Library tab."
+      footer={<>
+        <Button variant="outline" onClick={onClose}>Cancel</Button>
+        <Button disabled={!worker} onClick={() => onUse(worker)}>Use this worker</Button>
+      </>}>
+      <div className="max-h-96 overflow-auto">
+        {workers.map((w, i) => (
+          <button type="button" key={w.source + '/' + w.name} aria-current={i === picked}
+            onClick={() => setPicked(i)} className={ROW}>
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{w.name} · {w.title}</span>
+              <span className="block text-muted-foreground">{w.description}</span>
+            </span>
+            <Badge variant={w.source === 'library' ? 'default' : 'outline'}>{w.source === 'library' ? 'yours' : w.source}</Badge>
+          </button>
+        ))}
+        {!workers.length && <p className="text-muted-foreground">The library is empty.</p>}
+      </div>
+    </Modal>
   );
 }
 
 // ---------- the tab ----------
 
-export default function TeamTab({ project, projects, backends, servers, reload, onDeleted, notify, fail }) {
-  const [editing, setEditing] = useState(null); // name of the worker in the form, or null for a new one
-  const [draft, setDraft] = useState(null); // prefill for a new worker (duplicate / from library)
+export default function TeamTab({ project, backends, servers, skills, reload, notify, fail }) {
+  const headName = () => project.agents.find(a => !a.reports_to)?.name || null;
+  const [editing, setEditing] = useState(headName); // name of the worker in the form
+  const [draft, setDraft] = useState(null); // a new worker being filled in (blank, duplicate or from the library)
   const [library, setLibrary] = useState(false);
   const [addingTeam, setAddingTeam] = useState(false);
   const [savingTeam, setSavingTeam] = useState(null); // name of its lead
 
-  // Forget the selection when another project is opened.
-  useEffect(() => { setEditing(null); setDraft(null); }, [project.name]);
+  // Another project was opened: start at its head.
+  useEffect(() => { setEditing(headName()); setDraft(null); }, [project.name]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The worker in the form is gone (deleted elsewhere), or none was picked and there is one now.
+  useEffect(() => {
+    if (draft) return;
+    if (!project.agents.some(a => a.name === editing)) setEditing(headName());
+  }, [project.agents]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const select = name => { setDraft(null); setEditing(name); };
   const startNew = prefill => { setEditing(null); setDraft(prefill ? { ...prefill } : { ...BLANK }); };
@@ -459,30 +234,33 @@ export default function TeamTab({ project, projects, backends, servers, reload, 
     while (project.agents.some(a => a.name === name)) name += '_2';
     setLibrary(false);
     startNew({ ...worker, name, reports_to: '' });
-    notify('Copied from ' + worker.source + '. Choose who it reports to, then Save.', 'info');
+    notify('Copied from the library. Choose who it reports to, then Save.', 'info');
   };
 
   return (
-    <Box sx={{ display: 'grid', gap: 3, alignItems: 'start',
-               gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(320px, 400px) minmax(0, 1fr)' } }}>
-      <Stack spacing={3}>
-        <OrgChart project={project} selected={editing} onSelect={select}
-          onNew={() => startNew(null)} onLibrary={() => setLibrary(true)}
-          onTeam={() => setAddingTeam(true)} />
-        <Links project={project} projects={projects} reload={reload} notify={notify} />
-        <Settings project={project} backends={backends} reload={reload} onDeleted={onDeleted} notify={notify} fail={fail} />
-      </Stack>
-      <WorkerForm project={project} backends={backends} servers={servers} editing={editing} draft={draft}
-        notify={notify} fail={fail}
-        onSaved={async name => { await reload(); select(name); }}
-        onDuplicate={copy => { startNew(copy); notify('This is a copy. Change the name if you like, then Save.', 'info'); }}
-        onSaveTeam={setSavingTeam}
-        onDeleted={async () => { await reload(); startNew(null); }} />
+    <div className="grid items-start gap-6 md:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
+      <OrgChart project={project} selected={editing} onSelect={select}
+        onNew={() => startNew(null)} onLibrary={() => setLibrary(true)}
+        onTeam={() => setAddingTeam(true)} />
+      {editing || draft ? (
+        <WorkerForm project={project} backends={backends} servers={servers} skills={skills} editing={editing} draft={draft}
+          notify={notify} fail={fail}
+          onSaved={async name => { await reload(); select(name); }}
+          onDuplicate={copy => { startNew(copy); notify('This is a copy. Change the name if you like, then Save.', 'info'); }}
+          onSaveTeam={setSavingTeam}
+          onDeleted={async () => { await reload(); select(null); }} />
+      ) : (
+        <Card>
+          <CardContent>
+            <p className="text-muted-foreground">Pick a worker to see and change it, or add one.</p>
+          </CardContent>
+        </Card>
+      )}
       <LibraryDialog open={library} onClose={() => setLibrary(false)} onUse={useFromLibrary} fail={fail} />
       <AddTeamDialog open={addingTeam} project={project} onClose={() => setAddingTeam(false)}
         onAdded={async lead => { setAddingTeam(false); await reload().catch(fail); select(lead); notify('Team added. Its lead is ' + lead + '.'); }} />
       <SaveTeamDialog lead={savingTeam} project={project} onClose={() => setSavingTeam(null)}
         onSaved={name => { setSavingTeam(null); notify('Team ' + name + ' saved. Any project can now add it.'); }} />
-    </Box>
+    </div>
   );
 }

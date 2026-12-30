@@ -18,12 +18,5 @@ export const duration = s =>
 // Working, waiting for an approval, or waiting for its turn.
 export const isLive = status => ['running', 'waiting for you', 'queued'].includes(status);
 
-export const STATUS_COLOR = {
-  done: 'success',
-  failed: 'error',
-  running: 'info',
-  'waiting for you': 'warning',
-  interrupted: 'warning',
-  stopped: 'default',
-  queued: 'default',
-};
+// How an agent program is named in a list.
+export const backendLabel = b => b.label + (b.installed === false ? ' (not installed)' : '');

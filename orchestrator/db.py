@@ -7,7 +7,8 @@ files in each project's workspace) and the shipped templates.
          │           ├── links (which other projects it may ask)
          │           └── runs ── tasks, steps, approvals, events, requests
          ├── library_workers, library_teams
-         └── mcp_servers
+         ├── mcp_servers
+         └── skills
 
 To change a table: edit the class here, then create a migration with
     python -m orchestrator migration "what changed"
@@ -71,6 +72,7 @@ class WorkerFields:
     allow: Mapped[list] = mapped_column(JSON, default=list)
     approval: Mapped[bool] = mapped_column(default=False)
     mcp: Mapped[list] = mapped_column(JSON, default=list)  # names of MCP servers
+    skills: Mapped[list] = mapped_column(JSON, default=list)  # names of skills
     folder: Mapped[str] = mapped_column(default="")  # where it and everyone below may write
 
 
@@ -132,6 +134,17 @@ class McpServerRow(Base):
     env: Mapped[dict] = mapped_column(JSON, default=dict)
     url: Mapped[str] = mapped_column(default="")
     headers: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class SkillRow(Base):
+    """Instructions workers can be given (see skills.py)."""
+    __tablename__ = "skills"
+    __table_args__ = (UniqueConstraint("owner_id", "name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = _child_of("users")
+    name: Mapped[str]
+    description: Mapped[str] = mapped_column(Text, default="")
+    body: Mapped[str] = mapped_column(Text, default="")
 
 
 class RunnerStatusRow(Base):

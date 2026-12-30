@@ -373,6 +373,19 @@ def test_teams(env, monkeypatch):
         assert c.get("/api/projects/q").json()["problem"] is None
         assert c.delete("/api/teams/mine").status_code == 200 and c.delete("/api/teams/mine").status_code == 400
         assert "unknown team" in error(c.post("/api/projects/q/teams", json={"team": "nope"}))
+
+        # A team put together in the library, without a project.
+        lead, writer = {"name": "editor", "title": "Editor"}, {"name": "writer", "title": "Writer", "reports_to": "editor"}
+        assert c.put("/api/teams/press", json={"about": "Writes", "workers": [writer, lead]}).status_code == 200
+        press = c.get("/api/teams").json()[0]
+        assert [a["name"] for a in press["agents"]] == ["editor", "writer"] and press["about"] == "Writes"
+        assert c.post("/api/projects/q/teams", json={"team": "press", "source": "library", "under": "backend_lead"}).json() == {"lead": "editor"}
+        agents = {a["name"]: a for a in c.get("/api/projects/q").json()["agents"]}
+        assert agents["editor"]["reports_to"] == "backend_lead" and agents["writer"]["reports_to"] == "editor"
+        assert "at least one" in error(c.put("/api/teams/none", json={"workers": []}))
+        assert "exactly one" in error(c.put("/api/teams/two", json={"workers": [lead, {"name": "b", "title": "B"}]}))
+        assert "twice" in error(c.put("/api/teams/twice", json={"workers": [lead, lead]}))
+        assert "unknown worker" in error(c.put("/api/teams/lost", json={"workers": [lead, {**writer, "reports_to": "nobody"}]}))
         assert "bad team folder" in error(c.put("/api/projects/q/agents/x", json={"title": "x", "folder": "../out"}))
 
 
@@ -772,6 +785,58 @@ def test_import_of_old_files(env, tmp_path):
         run = store.list_runs(s, store.project_row(s, user, "old"))[0]
         v = store.run_view(s, user, "old", run["id"])
     assert (v["status"], v["result"], v["elapsed"], run["cost"]) == ("done", "fine", 8.0, 0.5)
+
+
+SKILL = """---
+name: Code Review
+description: >
+  How to review a change.
+  Use before reporting work as done.
+---
+Read the diff twice.
+"""
+
+
+def test_skills(env, tmp_path, monkeypatch):
+    from orchestrator import skills
+    from orchestrator.server import app
+    monkeypatch.setattr(skills.Path, "home", lambda: tmp_path / "nobody")
+    folder = tmp_path / "skills" / "review"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(SKILL, encoding="utf-8")
+    (folder / "check.py").write_text("print(1)")
+    for hidden in (tmp_path / "skills" / ".trash" / "old", tmp_path / "skills" / "a" / "b" / "c" / "too-deep"):
+        hidden.mkdir(parents=True)
+        (hidden / "SKILL.md").write_text(SKILL, encoding="utf-8")
+    env.answers = {"solo": [done("ok")]}
+    with TestClient(app, base_url=f"http://127.0.0.1:{config.PORT}") as c:
+        error = lambda r: r.json()["error"]
+        found = c.get("/api/skills/found", params={"folder": str(tmp_path / "skills")}).json()
+        assert [(f["name"], f["other_files"], f["problem"]) for f in found] == [("code-review", 1, "")]
+        assert found[0]["description"] == "How to review a change. Use before reporting work as done."
+        assert "folder that exists" in error(c.get("/api/skills/found", params={"folder": "nowhere"}))
+        quoted = '---\nname: q\ndescription: "Say \\"hi\\" first"\n---\nBody'
+        assert c.post("/api/skills/read", json={"text": quoted}).json()["description"] == 'Say "hi" first'
+        assert c.post("/api/skills/read", json={"text": "Just text", "name": "My Notes"}).json() == {
+            "name": "my-notes", "description": "", "body": "Just text"}
+        assert "needs instructions" in error(c.put("/api/skills/empty", json={}))
+        assert "bad name" in error(c.put("/api/skills/Bad Name", json={"body": "x"}))
+        assert "the skill contains" in error(c.put("/api/skills/leaky", json={"body": "use sk-ant-api03-" + "a" * 90}))
+        assert c.put("/api/skills/code-review", json=found[0]).status_code == 200
+
+        c.post("/api/projects", json={"name": "p"})
+        c.put("/api/projects/p/agents/solo", json={"title": "Solo", "skills": ["code-review", "nope"]})
+        assert "'nope'" in c.get("/api/projects/p").json()["problem"]
+        c.put("/api/projects/p/agents/solo", json={"title": "Solo", "skills": ["code-review"]})
+        assert c.get("/api/skills").json()[0]["used_by"] == ["p / solo"]
+        assert "p / solo" in error(c.delete("/api/skills/code-review"))
+        assert b"skills: code-review" in __import__("zipfile").ZipFile(
+            __import__("io").BytesIO(c.get("/api/projects/p/export").content)).read("p/agents/solo.md")
+        run = c.post("/api/projects/p/runs", json={"goal": "hi"}).json()["id"]
+        wait(run, "done")
+        assert "### Skill: code-review" in env.calls[0][1] and "Read the diff twice." in env.calls[0][1]
+        assert c.delete("/api/projects/p").status_code == 200
+        assert c.delete("/api/skills/code-review").status_code == 200
 
 
 def test_migrations_match_the_tables(env):

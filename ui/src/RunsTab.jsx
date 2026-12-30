@@ -1,40 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
-import CardContent from '@mui/material/CardContent';
-import Chip from '@mui/material/Chip';
-import Collapse from '@mui/material/Collapse';
-import LinearProgress from '@mui/material/LinearProgress';
-import List from '@mui/material/List';
-import ListItemButton from '@mui/material/ListItemButton';
-import ListItemText from '@mui/material/ListItemText';
-import Paper from '@mui/material/Paper';
-import Stack from '@mui/material/Stack';
-import Tab from '@mui/material/Tab';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableContainer from '@mui/material/TableContainer';
-import TableFooter from '@mui/material/TableFooter';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
-import Tabs from '@mui/material/Tabs';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
-import CheckIcon from '@mui/icons-material/Check';
-import ExpandIcon from '@mui/icons-material/ExpandMore';
-import PlayIcon from '@mui/icons-material/PlayArrow';
-import ReplayIcon from '@mui/icons-material/Replay';
-import StopIcon from '@mui/icons-material/Stop';
+import { CheckIcon, ChevronDownIcon, PlayIcon, RotateCcwIcon, SquareIcon } from 'lucide-react';
 
-import { api, duration, isLive, money, STATUS_COLOR } from './api.js';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+
+import { api, duration, isLive, money } from './api.js';
 import Markdown from './Markdown.jsx';
-
-function SectionTitle({ children }) {
-  return <Typography variant="overline" color="text.secondary" component="h2">{children}</Typography>;
-}
+import { Field, Notice, ROW, StatusBadge, TaskProgress } from './parts.jsx';
 
 // Rebuild the task list from the event log: each event moves one task to a new state.
 function tasksOf(events) {
@@ -54,6 +31,11 @@ function tasksOf(events) {
   return [...tasks.values()];
 }
 
+// A small heading above a part of a card.
+function Caption({ className, children }) {
+  return <p className={cn('text-xs font-medium text-muted-foreground', className)}>{children}</p>;
+}
+
 // ---------- approval gate ----------
 
 function Gate({ project, runId, pending, fail }) {
@@ -67,141 +49,145 @@ function Gate({ project, runId, pending, fail }) {
     } catch (err) { fail(err); setSending(false); }
   };
   return (
-    <Alert severity="warning" icon={false} sx={{ mb: 2, '& .MuiAlert-message': { width: '100%' } }}>
-      <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+    <div className="grid gap-3 rounded-lg border border-warning/50 bg-warning/10 p-3">
+      <p className="text-base font-semibold">
         {pending.to_project ? `${pending.agent} wants to ask the project ${pending.to_project} to do this` : `${pending.agent} needs your approval`}
-      </Typography>
-      <Paper variant="outlined" sx={{ p: 1.5, my: 1.5, maxHeight: 320, overflow: 'auto' }}>
+      </p>
+      <div className="max-h-80 overflow-auto rounded-md border bg-card p-3">
         <Markdown>{pending.text}</Markdown>
-      </Paper>
-      <TextField multiline minRows={2} value={comments} onChange={e => setComments(e.target.value)}
-        placeholder={pending.to_project ? 'Why not, or what instead? (only needed to refuse)' : 'What should change? (only needed to request changes)'}
-        sx={{ bgcolor: 'background.paper', borderRadius: 1 }} />
-      <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
-        <Button variant="contained" color="success" startIcon={<CheckIcon />} disabled={sending}
-          onClick={() => send(true)}>{pending.to_project ? 'Send request' : 'Approve'}</Button>
-        <Button variant="outlined" color="inherit" startIcon={<ReplayIcon />}
-          disabled={sending || !comments.trim()} onClick={() => send(false)}>{pending.to_project ? 'Do not send' : 'Request changes'}</Button>
-      </Stack>
-    </Alert>
+      </div>
+      <Textarea value={comments} onChange={e => setComments(e.target.value)} className="max-h-60 bg-card dark:bg-card"
+        aria-label="Comments"
+        placeholder={pending.to_project ? 'Why not, or what instead? (only needed to refuse)' : 'What should change? (only needed to request changes)'} />
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={sending} onClick={() => send(true)}>
+          <CheckIcon data-icon="inline-start" />{pending.to_project ? 'Send request' : 'Approve'}
+        </Button>
+        <Button variant="outline" disabled={sending || !comments.trim()} onClick={() => send(false)}>
+          <RotateCcwIcon data-icon="inline-start" />{pending.to_project ? 'Do not send' : 'Request changes'}
+        </Button>
+      </div>
+    </div>
   );
 }
 
 // ---------- board ----------
 
 const COLUMNS = [
-  ['todo', 'To do', 'text.secondary'],
-  ['doing', 'In progress', 'info.main'],
-  ['review', 'Your review', 'warning.main'],
-  ['done', 'Done', 'success.main'],
+  ['todo', 'To do', 'bg-muted-foreground'],
+  ['doing', 'In progress', 'bg-info'],
+  ['review', 'Your review', 'bg-warning'],
+  ['done', 'Done', 'bg-success'],
 ];
 
 function TaskCard({ task }) {
   const [open, setOpen] = useState(false);
   return (
-    <Paper variant="outlined" sx={{ p: 1.25, mb: 1, cursor: 'pointer' }} onClick={() => setOpen(!open)}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-          <Typography variant="subtitle2" noWrap>{task.to}</Typography>
-          <Typography variant="caption" color="text.secondary" noWrap component="div">
-            #{task.id} from {task.from}
-          </Typography>
-        </Box>
-        <ExpandIcon fontSize="small" sx={{ transform: open ? 'rotate(180deg)' : 'none', transition: '0.2s' }} />
-      </Stack>
-      {!open && (
-        <Typography variant="body2" color="text.secondary"
-          sx={{ mt: 0.5, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-          {task.text}
-        </Typography>
-      )}
-      <Collapse in={open} unmountOnExit>
-        <Typography variant="caption" color="text.secondary">Task</Typography>
-        <Markdown>{task.text}</Markdown>
-        {task.notes.map((note, i) => (
-          <Box key={i} sx={{ mt: 1 }}>
-            <Typography variant="caption" color="warning.main">Changes you asked for</Typography>
-            <Markdown>{note}</Markdown>
-          </Box>
-        ))}
-        {task.result && (
-          <Box sx={{ mt: 1 }}>
-            <Typography variant="caption" color="text.secondary">Result</Typography>
-            <Markdown>{task.result}</Markdown>
-          </Box>
+    <div className="rounded-lg border bg-card">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="block w-full rounded-lg p-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">{task.to}</span>
+            <span className="block truncate text-xs text-muted-foreground">#{task.id} from {task.from}</span>
+          </span>
+          <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
+        </span>
+        {!open && (
+          <span className="mt-1 line-clamp-3 text-muted-foreground [overflow-wrap:anywhere]">{task.text}</span>
         )}
-      </Collapse>
-    </Paper>
+      </button>
+      {open && (
+        <div className="grid gap-2 px-2.5 pb-2.5">
+          <div>
+            <Caption>Task</Caption>
+            <Markdown>{task.text}</Markdown>
+          </div>
+          {task.notes.map((note, i) => (
+            <div key={i}>
+              <Caption className="text-warning">Changes you asked for</Caption>
+              <Markdown>{note}</Markdown>
+            </div>
+          ))}
+          {task.result && (
+            <div>
+              <Caption>Result</Caption>
+              <Markdown>{task.result}</Markdown>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
 function Board({ run, tasks }) {
   if (!tasks.length)
     return (
-      <Typography color="text.secondary">
+      <p className="text-muted-foreground">
         {run.events.length ? 'This run was made before the task board existed. See Activity.' : 'No tasks yet.'}
-      </Typography>
+      </p>
     );
   return (
-    <Box sx={{ display: 'grid', gap: 1.5, alignItems: 'start',
-               gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', xl: 'repeat(4, minmax(0, 1fr))' } }}>
-      {COLUMNS.map(([key, title, color]) => {
+    <div className="grid items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))]">
+      {COLUMNS.map(([key, title, dot]) => {
         const mine = tasks.filter(t => t.state === key);
+        // "To do" and "Your review" are mostly empty: shown only when they hold something.
+        if (!mine.length && key !== 'doing' && key !== 'done') return null;
         return (
-          <Box key={key} sx={{ bgcolor: 'action.hover', borderRadius: 2, p: 1, minHeight: 96 }}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 0.5, pb: 1 }}>
-              <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: color }} />
-              <Typography variant="overline" sx={{ lineHeight: 1.4 }}>{title}</Typography>
-              <Chip size="small" label={mine.length} />
-            </Stack>
+          <div key={key} className="grid min-h-24 content-start gap-2 rounded-lg bg-muted/60 p-2">
+            <div className="flex items-center gap-2 px-1">
+              <span className={cn('size-2 rounded-full', dot)} />
+              <h3 className="font-medium">{title}</h3>
+              <Badge variant="secondary" className="px-1.5 tabular-nums">{mine.length}</Badge>
+            </div>
             {mine.map(t => <TaskCard key={t.id} task={t} />)}
-          </Box>
+          </div>
         );
       })}
-    </Box>
+    </div>
   );
 }
 
 // ---------- activity ----------
 
 const KIND = {
-  task: ['gives a task', 'divider'],
-  result: ['reports back', 'success.main'],
-  review: ['is waiting for your approval', 'warning.main'],
-  approved: ['was approved by you', 'success.main'],
-  changes: ['was sent back with changes', 'warning.main'],
-  tool: ['uses a tool', 'info.main'],
-  blocked: ['was blocked by the platform', 'error.main'],
+  task: ['gives a task', 'border-border'],
+  result: ['reports back', 'border-success'],
+  review: ['is waiting for your approval', 'border-warning'],
+  approved: ['was approved by you', 'border-success'],
+  changes: ['was sent back with changes', 'border-warning'],
+  tool: ['uses a tool', 'border-info'],
+  blocked: ['was blocked by the platform', 'border-destructive'],
 };
 
 function ActivityItem({ event, task }) {
   const [open, setOpen] = useState(false);
-  const [label, color] = KIND[event.kind] || [event.kind, 'divider'];
+  const [label, line] = KIND[event.kind] || [event.kind, 'border-border'];
   const who = event.from ? `${event.from} → ${event.to}` : task ? task.to : '';
   return (
-    <Box sx={{ borderLeft: 3, borderColor: color, pl: 1.5, py: 0.5, my: 1.5 }}>
-      <Typography variant="subtitle2" component="span">{who}</Typography>
-      <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{label}</Typography>
+    <div className={cn('border-l-[3px] py-1 pl-3', line)}>
+      <span className="font-medium">{who}</span>
+      <span className="ml-2 text-xs text-muted-foreground">{label}</span>
       {event.text && (
         <Markdown onClick={() => setOpen(!open)} title="Click to expand or collapse"
-          sx={{ cursor: 'pointer', mt: 0.5, ...(open ? {} : {
-            maxHeight: '6.2em', overflow: 'hidden',
-            maskImage: 'linear-gradient(#000 60%, transparent)' }) }}>
+          className={cn('mt-1 cursor-pointer',
+            !open && 'max-h-[6.2em] overflow-hidden [mask-image:linear-gradient(#000_60%,transparent)]')}>
           {event.text}
         </Markdown>
       )}
-    </Box>
+    </div>
   );
 }
 
 function Activity({ run, tasks }) {
   const byId = useMemo(() => new Map(tasks.map(t => [t.id, t])), [tasks]);
   return (
-    <Box>
+    <div className="grid gap-3">
       {run.events.filter(ev => ev.kind !== 'start').map(ev => (
         <ActivityItem key={ev.id} event={ev} task={byId.get(ev.task)} />
       ))}
-    </Box>
+    </div>
   );
 }
 
@@ -213,25 +199,25 @@ function Costs({ run }) {
     { calls: 0, cost: 0, seconds: 0 });
   return (
     <>
-      <TableContainer component={Paper} variant="outlined">
-        <Table size="small">
-          <TableHead>
+      <div className="rounded-lg border">
+        <Table>
+          <TableHeader>
             <TableRow>
-              <TableCell>Worker</TableCell>
-              <TableCell>Runs on</TableCell>
-              <TableCell align="right">Calls</TableCell>
-              <TableCell align="right">Working time</TableCell>
-              <TableCell align="right">Cost</TableCell>
+              <TableHead>Worker</TableHead>
+              <TableHead>Runs on</TableHead>
+              <TableHead className="text-right">Calls</TableHead>
+              <TableHead className="text-right">Working time</TableHead>
+              <TableHead className="text-right">Cost</TableHead>
             </TableRow>
-          </TableHead>
+          </TableHeader>
           <TableBody>
             {run.costs.map(c => (
-              <TableRow key={c.agent + '/' + c.backend} hover>
+              <TableRow key={c.agent + '/' + c.backend}>
                 <TableCell>{c.agent}</TableCell>
                 <TableCell>{c.backend}</TableCell>
-                <TableCell align="right">{c.calls}</TableCell>
-                <TableCell align="right">{duration(c.seconds)}</TableCell>
-                <TableCell align="right">{money(c.cost)}</TableCell>
+                <TableCell className="text-right tabular-nums">{c.calls}</TableCell>
+                <TableCell className="text-right tabular-nums">{duration(c.seconds)}</TableCell>
+                <TableCell className="text-right tabular-nums">{money(c.cost)}</TableCell>
               </TableRow>
             ))}
             {!run.costs.length && (
@@ -239,23 +225,23 @@ function Costs({ run }) {
             )}
           </TableBody>
           <TableFooter>
-            <TableRow sx={{ '& td': { fontWeight: 700, fontSize: '0.875rem', color: 'text.primary', borderBottom: 0 } }}>
+            <TableRow className="font-semibold">
               <TableCell>Total</TableCell>
               <TableCell />
-              <TableCell align="right">{total.calls}</TableCell>
-              <TableCell align="right">{duration(total.seconds)}</TableCell>
-              <TableCell align="right">{money(total.cost)}</TableCell>
+              <TableCell className="text-right tabular-nums">{total.calls}</TableCell>
+              <TableCell className="text-right tabular-nums">{duration(total.seconds)}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(total.cost)}</TableCell>
             </TableRow>
           </TableFooter>
         </Table>
-      </TableContainer>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+      </div>
+      <p className="mt-3 text-muted-foreground">
         Run time: {duration(run.elapsed)}, not counting time it was stopped or queued. Working time adds up every worker's own
         time, so it is larger than the run time when workers work in parallel. Cost is what the agent
         program reports for each call. Claude Code reports API prices, which on a subscription plan is
         an estimate and not a bill; Codex reports no cost, so its calls show $0.00 and do not count
         toward the budget.
-      </Typography>
+      </p>
     </>
   );
 }
@@ -265,27 +251,34 @@ function Costs({ run }) {
 // What this run asked of other projects.
 function Requests({ requests, onOpen }) {
   return (
-    <Box sx={{ mb: 2 }}>
-      <SectionTitle>Asked of other projects</SectionTitle>
+    <div className="grid gap-1.5">
+      <Caption>Asked of other projects</Caption>
       {requests.map(r => (
-        <Paper key={r.run} variant="outlined" sx={{ p: 1, pl: 1.5, mt: 0.75 }}>
-          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography variant="body2" sx={{ flexGrow: 1 }}>
-              #{r.task} {r.kind === 'question' ? 'Question to' : 'Work for'} <strong>{r.project}</strong> · {money(r.cost)}
-            </Typography>
-            <Chip size="small" color={STATUS_COLOR[r.status] || 'default'} label={r.status} />
-            <Button size="small" onClick={() => onOpen(r.project, r.run)}>Open</Button>
-          </Stack>
-        </Paper>
+        <div key={r.run} className="flex flex-wrap items-center gap-2 rounded-lg border py-1.5 pr-1.5 pl-3">
+          <p className="flex-1">
+            #{r.task} {r.kind === 'question' ? 'Question to' : 'Work for'} <strong>{r.project}</strong> · {money(r.cost)}
+          </p>
+          <StatusBadge status={r.status} />
+          <Button variant="ghost" size="sm" onClick={() => onOpen(r.project, r.run)}>Open</Button>
+        </div>
       ))}
-    </Box>
+    </div>
   );
 }
+
+const RESULT_BOX = {
+  done: 'border-success/40 bg-success/10',
+  failed: 'border-destructive/50 bg-destructive/10',
+};
 
 function RunDetail({ project, run, onOpen, fail }) {
   const [pane, setPane] = useState('board');
   const tasks = useMemo(() => tasksOf(run.events), [run.events]);
   const live = isLive(run.status);
+  const count = state => tasks.filter(t => t.state === state).length;
+  // "2 in progress · 1 waiting for your review · 3 to do", leaving out what is zero.
+  const rest = [[count('doing'), 'in progress'], [count('review'), 'waiting for your review'], [count('todo'), 'to do']]
+    .filter(([n]) => n > 0).map(([n, text]) => `${n} ${text}`).join(' · ');
   const [sending, setSending] = useState(false);
   const act = async what => {
     setSending(true);
@@ -293,51 +286,63 @@ function RunDetail({ project, run, onOpen, fail }) {
     setSending(false);
   };
   return (
-    <Card>
-      {live && run.status !== 'queued' && <LinearProgress color={run.status === 'running' ? 'primary' : 'warning'}
-        variant={run.status === 'running' ? 'indeterminate' : 'determinate'} value={100} />}
-      <CardContent>
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 0.5 }}>
-          <SectionTitle>Run</SectionTitle>
-          <Chip size="small" color={STATUS_COLOR[run.status] || 'default'}
-            label={run.stopping ? 'stopping' : run.status} />
-          <Box sx={{ flexGrow: 1 }} />
-          {run.can_resume && (
-            <Button size="small" variant="contained" startIcon={<PlayIcon />} disabled={sending}
-              onClick={() => act('resume')}>Resume</Button>
+    <Card className="relative">
+      {live && run.status !== 'queued' && (
+        // Moving while the team works; still and amber while the run waits for you.
+        <div role="progressbar" aria-label={run.status}
+          className={cn('absolute inset-x-0 top-0 h-0.5 overflow-hidden', run.status === 'running' ? 'bg-primary/20' : 'bg-warning')}>
+          {run.status === 'running' && <div className="h-full w-1/4 animate-[run-working_1.4s_ease-in-out_infinite] bg-primary" />}
+        </div>
+      )}
+      <CardContent className="grid gap-4">
+        <div className="grid gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-medium">Run #{run.id}</h2>
+            <StatusBadge status={run.stopping ? 'stopping' : run.status} />
+            <span className="flex-1" />
+            {run.can_resume && (
+              <Button size="sm" disabled={sending} onClick={() => act('resume')}>
+                <PlayIcon data-icon="inline-start" />Resume
+              </Button>
+            )}
+            {(live || run.status === 'interrupted') && (
+              <Button size="sm" variant="destructive" disabled={sending || run.stopping} onClick={() => act('stop')}>
+                <SquareIcon data-icon="inline-start" />{run.status === 'queued' ? 'Remove from queue' : 'Stop'}
+              </Button>
+            )}
+          </div>
+          {run.sender && (
+            <div className="flex items-center gap-2">
+              <p className="text-muted-foreground">
+                {run.kind === 'question' ? 'Question' : 'Work requested'} by {run.sender}
+              </p>
+              {run.asked_by && (
+                <Button variant="ghost" size="sm" onClick={() => onOpen(run.asked_by.project, run.asked_by.run)}>Open that run</Button>
+              )}
+            </div>
           )}
-          {(live || run.status === 'interrupted') && (
-            <Button size="small" variant="outlined" color="error" startIcon={<StopIcon />}
-              disabled={sending || run.stopping} onClick={() => act('stop')}>
-              {run.status === 'queued' ? 'Remove from queue' : 'Stop'}
-            </Button>
-          )}
-        </Stack>
-        {run.sender && (
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
-              {run.kind === 'question' ? 'Question' : 'Work requested'} by {run.sender}
-            </Typography>
-            {run.asked_by && <Button size="small" onClick={() => onOpen(run.asked_by.project, run.asked_by.run)}>Open that run</Button>}
-          </Stack>
-        )}
-        <Typography sx={{ mb: 2, whiteSpace: run.sender ? 'pre-wrap' : undefined, overflowWrap: 'anywhere' }}>{run.goal}</Typography>
+          <p className={cn('text-base font-medium [overflow-wrap:anywhere]', run.sender && 'whitespace-pre-wrap')}>{run.goal}</p>
+        </div>
+
+        <TaskProgress done={count('done')} total={tasks.length} status={run.status}>
+          {rest && <span className="text-muted-foreground"> · {rest}</span>}
+        </TaskProgress>
 
         {run.key_findings.length > 0 && !isLive(run.status) && (
-          <Alert severity="error" sx={{ mb: 2, overflowWrap: 'anywhere' }}>
-            <strong>Possible keys or passwords in files.</strong> Check these before you share or publish
-            the work. A real key that was in a file should be replaced with a new one.
+          <Notice tone="error" title="Possible keys or passwords in files.">
+            Check these before you share or publish the work. A real key that was in a file should be
+            replaced with a new one.
             {run.key_findings.map(f => (
               <div key={f.file + f.line}>{f.file}{f.line ? ', line ' + f.line : ''}: {f.what}</div>
             ))}
-          </Alert>
+          </Notice>
         )}
-        {run.note && <Alert severity="info" sx={{ mb: 2 }}>{run.note}</Alert>}
+        {run.note && <Notice>{run.note}</Notice>}
         {run.status === 'interrupted' && (
-          <Alert severity="warning" sx={{ mb: 2 }}>
+          <Notice tone="warning">
             The backend stopped while this run was working. Finished steps are saved: Resume continues
             after the last one. Later runs of this project wait until you resume or stop it.
-          </Alert>
+          </Notice>
         )}
 
         {run.pending.map(p => (
@@ -346,35 +351,35 @@ function RunDetail({ project, run, onOpen, fail }) {
 
         {run.requests.length > 0 && <Requests requests={run.requests} onOpen={onOpen} />}
 
-        <Tabs value={pane} onChange={(_, value) => setPane(value)}
-          sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
-          <Tab value="board" label={`Board (${tasks.length})`} />
-          <Tab value="activity" label="Activity" />
-          <Tab value="costs" label="Costs" />
+        <Tabs value={pane} onValueChange={setPane} className="gap-4">
+          <div className="border-b pb-1">
+            <TabsList variant="line">
+              <TabsTrigger value="board" className="px-3">Board ({tasks.length})</TabsTrigger>
+              <TabsTrigger value="activity" className="px-3">Activity</TabsTrigger>
+              <TabsTrigger value="costs" className="px-3">Costs</TabsTrigger>
+            </TabsList>
+          </div>
+          {/* Panes stay mounted so opened cards stay open when you switch back. */}
+          <TabsContent value="board" forceMount className="data-[state=inactive]:hidden"><Board run={run} tasks={tasks} /></TabsContent>
+          <TabsContent value="activity" forceMount className="data-[state=inactive]:hidden"><Activity run={run} tasks={tasks} /></TabsContent>
+          <TabsContent value="costs" forceMount className="data-[state=inactive]:hidden"><Costs run={run} /></TabsContent>
         </Tabs>
-        {/* Panes stay mounted so opened cards stay open when you switch back. */}
-        <Box sx={{ display: pane === 'board' ? 'block' : 'none' }}><Board run={run} tasks={tasks} /></Box>
-        <Box sx={{ display: pane === 'activity' ? 'block' : 'none' }}><Activity run={run} tasks={tasks} /></Box>
-        <Box sx={{ display: pane === 'costs' ? 'block' : 'none' }}><Costs run={run} /></Box>
 
         {!live && run.status !== 'interrupted' && (
-          <Box sx={{ mt: 3, pt: 2, borderTop: 1, borderColor: 'divider' }}>
-            <SectionTitle>{run.status === 'done' ? 'Final result' : 'Run ' + run.status}</SectionTitle>
-            <Alert severity={{ done: 'success', failed: 'error' }[run.status] || 'info'} icon={false}
-              sx={{ mt: 1, '& .MuiAlert-message': { width: '100%', color: 'text.primary' } }}>
+          <div className="grid gap-2 border-t pt-4">
+            <h3 className="font-medium">{run.status === 'done' ? 'Final result' : 'Run ' + run.status}</h3>
+            <div className={cn('rounded-lg border p-3', RESULT_BOX[run.status] || 'border-info/40 bg-info/10')}>
               <Markdown>{run.result ?? run.error ?? 'You stopped this run. Resume continues after its last finished step.'}</Markdown>
-            </Alert>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 2, mb: 0.5 }}>
-              Files changed in this run
-            </Typography>
-            <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
-              {run.files.map(f => <Chip key={f} size="small" variant="outlined" label={f} />)}
-              {!run.files.length && <Typography variant="body2" color="text.secondary">None</Typography>}
-            </Stack>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, overflowWrap: 'anywhere' }}>
-              Workspace: <code>{run.workspace}</code>
-            </Typography>
-          </Box>
+            </div>
+            <Caption className="mt-2">Files changed in this run</Caption>
+            <div className="flex flex-wrap gap-1.5">
+              {run.files.map(f => <Badge key={f} variant="outline" className="h-auto font-mono font-normal whitespace-normal [overflow-wrap:anywhere]">{f}</Badge>)}
+              {!run.files.length && <span className="text-muted-foreground">None</span>}
+            </div>
+            <p className="mt-1 text-muted-foreground [overflow-wrap:anywhere]">
+              Workspace: <code className="font-mono text-[13px]">{run.workspace}</code>
+            </p>
+          </div>
         )}
       </CardContent>
     </Card>
@@ -390,8 +395,12 @@ export default function RunsTab({ project, initialRun, onOpen, reload, fail }) {
   const [run, setRun] = useState(null);
   const [goal, setGoal] = useState('');
 
+  // With no run open, the newest one is opened: that is the one you most likely came for.
   const loadRuns = useCallback(
-    () => api('GET', `/projects/${name}/runs`).then(setRuns).catch(fail), [name, fail]);
+    () => api('GET', `/projects/${name}/runs`).then(list => {
+      setRuns(list);
+      setRunId(open => open ?? list[0]?.id ?? null);
+    }).catch(fail), [name, fail]);
 
   // Fetch the open run. An answer for a run that is no longer open is dropped.
   const openId = useRef(null);
@@ -427,55 +436,61 @@ export default function RunsTab({ project, initialRun, onOpen, reload, fail }) {
   };
 
   return (
-    <Box sx={{ display: 'grid', gap: 3, alignItems: 'start',
-               gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(300px, 360px) minmax(0, 1fr)' } }}>
-      <Stack spacing={3}>
-        {offline && <Alert severity="error">No connection to the backend. Trying again…</Alert>}
+    <div className="grid items-start gap-6 md:grid-cols-[minmax(300px,360px)_minmax(0,1fr)]">
+      <div className="grid gap-6">
+        {offline && <Notice tone="error">No connection to the backend. Trying again…</Notice>}
         <Card>
-          <CardContent>
-            <SectionTitle>New run</SectionTitle>
-            {project.problem && (
-              <Alert severity="warning" sx={{ my: 1 }}>This project cannot run yet: {project.problem}</Alert>
-            )}
-            <TextField sx={{ mt: 1.5 }} label="Goal" multiline minRows={4} value={goal}
-              onChange={e => setGoal(e.target.value)} placeholder="Build a command line tool that..."
-              helperText="Given to the head of the team. The team continues from what is already in the workspace." />
-            <Button sx={{ mt: 1.5 }} variant="contained" startIcon={<PlayIcon />}
-              disabled={!goal.trim() || !!project.problem} onClick={start}>
-              {runs.some(r => isLive(r.status)) ? 'Add to queue' : 'Run'}
-            </Button>
+          <CardContent className="grid gap-3">
+            <h2 className="text-base font-medium">New run</h2>
+            {project.problem && <Notice tone="warning">This project cannot run yet: {project.problem}</Notice>}
+            <Field label="Goal" hint="Given to the head of the team. The team continues from what is already in the workspace.">
+              <Textarea value={goal} onChange={e => setGoal(e.target.value)} className="max-h-72 min-h-20"
+                placeholder="Build a command line tool that..." />
+            </Field>
+            <div>
+              <Button disabled={!goal.trim() || !!project.problem} onClick={start}>
+                <PlayIcon data-icon="inline-start" />
+                {runs.some(r => isLive(r.status)) ? 'Add to queue' : 'Run'}
+              </Button>
+            </div>
           </CardContent>
         </Card>
         <Card>
-          <CardContent>
-            <SectionTitle>Runs</SectionTitle>
-            <List dense disablePadding sx={{ mt: 1 }}>
-              {runs.map(r => (
-                <ListItemButton key={r.id} selected={r.id === runId} onClick={() => setRunId(r.id)}
-                  sx={{ borderRadius: 2, alignItems: 'flex-start', gap: 1 }}>
-                  <ListItemText primary={r.goal} secondary={`#${r.id} · ${money(r.cost)}` + (r.sender ? ` · ${r.kind} from ${r.sender}` : '')}
-                    slotProps={{ primary: { sx: { display: '-webkit-box', WebkitLineClamp: 2,
-                                                  WebkitBoxOrient: 'vertical', overflow: 'hidden' } } }} />
-                  <Chip size="small" sx={{ mt: 0.75 }} color={STATUS_COLOR[r.status] || 'default'}
-                    variant="outlined" label={r.status} />
-                </ListItemButton>
-              ))}
-            </List>
-            {!runs.length && <Typography color="text.secondary">None yet.</Typography>}
+          <CardContent className="grid gap-3">
+            <h2 className="text-base font-medium">Past runs <span className="text-muted-foreground">({runs.length})</span></h2>
+            {runs.length > 0
+              ? (
+                <div>
+                  {runs.map(r => (
+                    <button type="button" key={r.id} aria-current={r.id === runId} onClick={() => setRunId(r.id)} className={ROW}>
+                      <span className="min-w-0 flex-1">
+                        <span className="line-clamp-2 [overflow-wrap:anywhere]">{r.goal}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          #{r.id} · {money(r.cost)}{r.sender ? ` · ${r.kind} from ${r.sender}` : ''}
+                        </span>
+                        <span className="mt-1 block"><TaskProgress small done={r.tasks_done} total={r.tasks} status={r.status} /></span>
+                      </span>
+                      <StatusBadge status={r.status} className="mt-0.5" />
+                    </button>
+                  ))}
+                </div>
+              )
+              : <p className="text-muted-foreground">None yet.</p>}
           </CardContent>
         </Card>
-      </Stack>
+      </div>
 
       {run && run.id === runId
         ? <RunDetail key={run.id} project={name} run={run} onOpen={onOpen} fail={fail} />
         : (
           <Card>
             <CardContent>
-              <SectionTitle>Run</SectionTitle>
-              <Typography color="text.secondary">Start a run or pick a past one.</Typography>
+              <p className="text-muted-foreground">
+                Write a goal and choose Run, or pick a past run to see what the team did.
+              </p>
             </CardContent>
           </Card>
         )}
-    </Box>
+    </div>
   );
 }

@@ -13,6 +13,7 @@ a team:
     tools: Read,Write,Edit,Glob,Grep           (built-in tools it gets)
     allow: Bash(python *)                      (optional permission rules)
     mcp: github, browser                       (optional: MCP servers it may use, by name)
+    skills: code-review                        (optional: skills it is given, by name)
     folder: backend                            (optional: it and everyone below it write only there)
     approval: yes                              (owner must approve its results)
     ---
@@ -32,6 +33,7 @@ from .config import TEAMS, TEMPLATES
 
 if TYPE_CHECKING:
     from .mcp import McpServer
+    from .skills import Skill
 
 
 class ProjectError(ValueError):
@@ -51,6 +53,7 @@ class Agent:
     approval: bool = False  # pause for the owner's sign-off on its results
     backend: str | None = None  # agent program that runs it; None = the project's default
     mcp: list[str] = field(default_factory=list)  # names of the MCP servers it may use
+    skills: list[str] = field(default_factory=list)  # names of the skills it is given
     folder: str = ""  # a team's own folder in the workspace, for this worker and everyone below
     reports: list["Agent"] = field(default_factory=list)
 
@@ -66,6 +69,7 @@ class Project:
     backend: str  # agent program for workers that do not name one
     model: str  # model for workers that do not name one (blank = the program's default)
     mcp: dict[str, McpServer] = field(default_factory=dict)  # the servers its workers use
+    skills: dict[str, Skill] = field(default_factory=dict)  # the skills its workers have
     links: dict[str, str] = field(default_factory=dict)  # projects it may ask, and what for
 
     def folder_of(self, agent: Agent) -> str:
@@ -130,6 +134,7 @@ def parse_agent(path: Path) -> Agent:
         approval=header.get("approval", "").lower() in ("yes", "true"),
         backend=header.get("backend") or None,
         mcp=_names(header.get("mcp")),
+        skills=_names(header.get("skills")),
         folder=check_folder(header.get("folder", "")),
     )
 
@@ -175,6 +180,7 @@ def agent_from_fields(name: str, fields: dict) -> Agent:
         approval=bool(fields.get("approval")),
         backend=_check_backend(one_line("backend")) or None,
         mcp=_names(fields.get("mcp")),
+        skills=_names(fields.get("skills")),
         folder=check_folder(one_line("folder")),
     )
 
@@ -192,6 +198,7 @@ def agent_file(a: Agent) -> str:
             ("tools", a.tools),
             ("allow", ", ".join(a.allow)),
             ("mcp", ", ".join(a.mcp)),
+            ("skills", ", ".join(a.skills)),
             ("folder", a.folder),
             ("approval", "yes" if a.approval else ""),
         ]

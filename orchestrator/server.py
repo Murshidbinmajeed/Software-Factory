@@ -30,7 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from . import backends, config, db, mcp, store
+from . import backends, config, db, mcp, skills, store
 from .project import ProjectError, list_templates
 from .runner import Runner
 
@@ -144,7 +144,18 @@ class Worker(BaseModel):
     allow: str | list[str] = ""
     approval: bool = False
     mcp: list[str] = []
+    skills: list[str] = []
     folder: str = ""
+
+
+class Skill(BaseModel):
+    description: str = ""
+    body: str = ""
+
+
+class SkillFile(BaseModel):
+    text: str
+    name: str = ""  # used when the file does not give one
 
 
 class AddTeam(BaseModel):
@@ -154,9 +165,10 @@ class AddTeam(BaseModel):
 
 
 class SaveTeam(BaseModel):
-    project: str
-    lead: str
+    project: str = ""  # with `lead`: save that worker of the project and everyone below it
+    lead: str = ""
     about: str = ""
+    workers: list[dict] | None = None  # or: the team's workers themselves, each with its name
 
 
 class Link(BaseModel):
@@ -229,9 +241,12 @@ def get_teams(s: Read, user: User):
 
 @app.put("/api/teams/{name}", tags=["catalogue"])
 def put_team(name: str, body: SaveTeam, user: User):
-    """Save a worker of a project, with everyone below it, as a team."""
+    """Save a team: a worker of a project with everyone below it, or the workers given."""
     with db.write() as s:
-        store.save_team(s, user, body.project, body.lead, name, body.about)
+        if body.workers is not None:
+            store.compose_team(s, user, name, body.about, body.workers)
+        else:
+            store.save_team(s, user, body.project, body.lead, name, body.about)
     return OK
 
 
@@ -283,6 +298,40 @@ def test_mcp(name: str, user: User):
                 raise ProjectError(error)
             return {"tools": tools}
     raise ProjectError("the runner did not answer in time")
+
+
+# ---------- skills ----------
+
+@app.get("/api/skills", tags=["skills"])
+def get_skills(s: Read, user: User):
+    """Your skills: instructions that workers can be given."""
+    return store.list_skills(s, user)
+
+
+@app.get("/api/skills/found", tags=["skills"])
+def find_skills(folder: str = ""):
+    """Skills on this computer that can be imported: Claude Code's own, and those in `folder`."""
+    return skills.find(folder)
+
+
+@app.post("/api/skills/read", tags=["skills"])
+def read_skill(body: SkillFile):
+    """What a SKILL.md says, to fill in the form. Nothing is saved."""
+    return skills.parse(body.text, body.name)
+
+
+@app.put("/api/skills/{name}", tags=["skills"])
+def put_skill(name: str, body: Skill, user: User):
+    with db.write() as s:
+        store.save_skill(s, user, name, body.model_dump())
+    return OK
+
+
+@app.delete("/api/skills/{name}", tags=["skills"])
+def delete_skill(name: str, user: User):
+    with db.write() as s:
+        store.delete_skill(s, user, name)
+    return OK
 
 
 # ---------- projects and workers ----------

@@ -25,6 +25,11 @@ The screenshots show demo data.
 - **Approvals:** hold a worker's results until you approve them or ask for changes.
 - **Agent programs:** Claude Code, OpenAI Codex or opencode, per project or per worker.
 - **MCP servers:** give workers outside tools, such as a browser or GitHub.
+- **Library:** build workers and teams once, apart from any project, on the Library tab. Add
+  them to a project when it needs them, such as a research team first and a software team
+  later. Each project gets its own copy.
+- **Skills:** import the SKILL.md instructions you use with Claude Code, or write your own,
+  and give them to single workers.
 
 ## Requirements
 
@@ -148,7 +153,7 @@ All are optional environment variables.
 | Folder          | Contents                                         |
 | --------------- | ------------------------------------------------ |
 | `orchestrator/` | The backend, and the built web page in `static/` |
-| `ui/`           | Source of the web page (React, Material UI)      |
+| `ui/`           | Source of the web page (React, shadcn/ui)        |
 | `templates/`    | Ready-made projects                              |
 | `teams/`        | Ready-made specialised teams                     |
 | `docker/`       | Web server settings for the `web` container      |

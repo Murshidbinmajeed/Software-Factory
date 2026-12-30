@@ -17,7 +17,9 @@ from sqlalchemy.orm import Session, aliased
 
 from . import config, vault
 from .db import (ApprovalRow, EventRow, LibraryTeamRow, LibraryWorkerRow, LinkRow, McpCheckRow,
-                 McpServerRow, ProjectRow, RequestRow, RunnerStatusRow, RunRow, StepRow, TaskRow, UserRow, WorkerRow)
+                 McpServerRow, ProjectRow, RequestRow, RunnerStatusRow, RunRow, SkillRow, StepRow, TaskRow,
+                 UserRow, WorkerRow)
+from .skills import Skill, from_fields as skill_from_fields
 from .mcp import REFERENCE, McpServer, guard_for, server_from_fields, shown
 from .project import (Agent, Project, ProjectError, agent_dict, agent_from_fields, check_name,
                       clean_settings, find_head, list_teams, list_templates, place_team, team_agents,
@@ -112,14 +114,14 @@ def delete_project(s: Session, user: int, name: str) -> None:
 def _columns(a: Agent) -> dict:
     return {"title": a.title, "description": a.description, "role": a.role, "tools": a.tools,
             "backend": a.backend or "", "model": a.model or "", "allow": a.allow,
-            "approval": a.approval, "mcp": a.mcp, "folder": a.folder}
+            "approval": a.approval, "mcp": a.mcp, "skills": a.skills, "folder": a.folder}
 
 
 def _agent(row: WorkerRow | LibraryWorkerRow, manager: str | None = None) -> Agent:
     return Agent(name=row.name, title=row.title, description=row.description, role=row.role,
                  reports_to=manager, model=row.model or None, tools=row.tools,
                  allow=list(row.allow), approval=row.approval, backend=row.backend or None,
-                 mcp=list(row.mcp), folder=row.folder)
+                 mcp=list(row.mcp), skills=list(row.skills), folder=row.folder)
 
 
 def team(s: Session, p: ProjectRow) -> dict[str, Agent]:
@@ -177,9 +179,16 @@ def runnable_project(s: Session, p: ProjectRow) -> Project:
         for name in a.mcp:
             if name not in servers:
                 raise ProjectError(f"{a.name} uses the MCP server {name!r}, which does not exist")
+    known = skills(s, p.owner_id)
+    for a in agents.values():
+        for name in a.skills:
+            if name not in known:
+                raise ProjectError(f"{a.name} has the skill {name!r}, which does not exist")
+    used = {name: known[name] for a in agents.values() for name in a.skills}
     return Project(name=p.name, agents=agents, head=find_head(agents), workspace=workspace_of(p),
                    budget_usd=p.budget_usd, max_calls=p.max_calls, backend=p.backend, model=p.model,
-                   mcp=servers, links={name: link.description for name, link in links_of(s, p)})
+                   mcp=servers, skills=used,
+                   links={name: link.description for name, link in links_of(s, p)})
 
 
 # ---------- teams ----------
@@ -236,6 +245,27 @@ def save_team(s: Session, user: int, project: str, lead: str, name: str, about: 
         row = LibraryTeamRow(owner_id=user, name=name)
         s.add(row)
     row.about, row.workers = " ".join(about.split()), workers
+
+
+def compose_team(s: Session, user: int, name: str, about: str, workers: list[dict]) -> None:
+    """Save a team put together outside any project. Each worker is the fields of a
+    worker form plus its name; exactly one of them, the lead, reports to nobody."""
+    check_name(name)
+    if not workers:
+        raise ProjectError("a team needs at least one worker")
+    agents: dict[str, Agent] = {}
+    for fields in workers:
+        worker = str(fields.get("name") or "")
+        if worker in agents:
+            raise ProjectError(f"{worker} is in the team twice")
+        agents[worker] = agent_from_fields(worker, fields)
+    lead = find_head(agents)  # one lead, every manager in the team, no reporting loops
+    members = [lead] + [a for a in agents.values() if a is not lead]
+    row = _library_team(s, user, name)
+    if row is None:
+        row = LibraryTeamRow(owner_id=user, name=name)
+        s.add(row)
+    row.about, row.workers = " ".join(about.split()), [agent_dict(a) for a in members]
 
 
 def delete_team(s: Session, user: int, name: str) -> None:
@@ -354,6 +384,55 @@ def delete_mcp(s: Session, user: int, name: str) -> None:
     if row is None:
         raise ProjectError(f"unknown MCP server {name!r}")
     used = _mcp_users(s, user).get(name)
+    if used:
+        raise ProjectError(f"{name} is still used by {', '.join(used)}: take it away from them first")
+    s.delete(row)
+
+
+# ---------- skills ----------
+
+def _skill_row(s: Session, user: int, name: str) -> SkillRow | None:
+    return s.scalar(select(SkillRow).where(SkillRow.owner_id == user, SkillRow.name == name))
+
+
+def skills(s: Session, user: int) -> dict[str, Skill]:
+    rows = s.scalars(select(SkillRow).where(SkillRow.owner_id == user).order_by(SkillRow.name))
+    return {r.name: Skill(name=r.name, description=r.description, body=r.body) for r in rows}
+
+
+def _skill_users(s: Session, user: int) -> dict[str, list[str]]:
+    """Which workers have each skill, as "project / worker"."""
+    out: dict[str, list[str]] = {}
+    for project, worker, names in s.execute(
+            select(ProjectRow.name, WorkerRow.name, WorkerRow.skills)
+            .join(WorkerRow, WorkerRow.project_id == ProjectRow.id)
+            .where(ProjectRow.owner_id == user).order_by(ProjectRow.name, WorkerRow.name)):
+        for name in names:
+            out.setdefault(name, []).append(f"{project} / {worker}")
+    return out
+
+
+def list_skills(s: Session, user: int) -> list[dict]:
+    used = _skill_users(s, user)
+    return [{"name": k.name, "description": k.description, "body": k.body, "used_by": used.get(k.name, [])}
+            for k in skills(s, user).values()]
+
+
+def save_skill(s: Session, user: int, name: str, fields: dict) -> None:
+    skill = skill_from_fields(name, fields)
+    _refuse_keys(s, user, "the skill", f"{skill.description}\n{skill.body}")
+    row = _skill_row(s, user, name)
+    if row is None:
+        row = SkillRow(owner_id=user, name=name)
+        s.add(row)
+    row.description, row.body = skill.description, skill.body
+
+
+def delete_skill(s: Session, user: int, name: str) -> None:
+    row = _skill_row(s, user, name)
+    if row is None:
+        raise ProjectError(f"unknown skill {name!r}")
+    used = _skill_users(s, user).get(name)
     if used:
         raise ProjectError(f"{name} is still used by {', '.join(used)}: take it away from them first")
     s.delete(row)
@@ -548,9 +627,17 @@ def list_runs(s: Session, p: ProjectRow) -> list[dict]:
                              .join(RunRow, RunRow.id == ApprovalRow.run_id)
                              .where(RunRow.project_id == p.id, ApprovalRow.status == "pending")
                              .group_by(ApprovalRow.run_id)).all())
+    # Progress: how many tasks were handed out, and how many of them have reported back.
+    counts = {kind: dict(s.execute(select(EventRow.run_id, func.count(func.distinct(EventRow.task)))
+                                   .join(RunRow, RunRow.id == EventRow.run_id)
+                                   .where(RunRow.project_id == p.id, EventRow.kind == kind,
+                                          EventRow.task.is_not(None))
+                                   .group_by(EventRow.run_id)).all())
+              for kind in ("task", "result")}
     rows = s.scalars(select(RunRow).where(RunRow.project_id == p.id).order_by(RunRow.id.desc()))
     return [{"id": r.id, "goal": r.goal, "kind": r.kind, "sender": r.sender, "status": _shown_status(r.status, pending.get(r.id, 0)),
-             "cost": costs.get(r.id) or 0.0, "created_at": r.created_at} for r in rows]
+             "cost": costs.get(r.id) or 0.0, "created_at": r.created_at,
+             "tasks": counts["task"].get(r.id, 0), "tasks_done": counts["result"].get(r.id, 0)} for r in rows]
 
 
 def project_view(s: Session, user: int, name: str) -> dict:

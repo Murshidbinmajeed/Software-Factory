@@ -175,9 +175,22 @@ def _introduction(agent: Agent, project: Project) -> str:
             "say so in your report.\n\n"
         )
 
+    given = [project.skills[name] for name in agent.skills]
+    know_how = ""
+    if given:
+        listed = "\n\n".join(
+            f"### Skill: {k.name}\n" + (f"When to use it: {k.description}\n\n" if k.description else "") + k.body
+            for k in given)
+        know_how = (
+            "## Your skills\nThe owner gave you these instructions for particular kinds of work. Follow a "
+            "skill whenever a task fits it. If a skill names files or scripts of its own, you do not have "
+            f"them: only the text below.\n\n{listed}\n\n"
+        )
+
     return (
         f"You are {agent.name}, the {agent.title} on a project team of AI agents.\n\n"
         f"{agent.role}\n\n"
+        f"{know_how}"
         f"## Your place in the team\n"
         f"You report to: {manager}\n"
         f"Your direct reports:\n{team}\n\n"
